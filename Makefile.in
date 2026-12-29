@@ -935,7 +935,10 @@ $(OBJ)/.fex-post-source:
 # share contents is duplicated between FEX arm64ec and aarch64 targets - only copy one
 $(OBJ)/.fex-aarch64-post-build:
 	mkdir -p $(DST_DIR)/share/fex-emu
-	cp -a $(FEX_aarch64_DST)/share/fex-emu/* $(DST_DIR)/share/fex-emu
+	if [ -d "$(FEX_aarch64_DST)/share/fex-emu" ]; then \
+		cp -a $(FEX_aarch64_DST)/share/fex-emu/. $(DST_DIR)/share/fex-emu/; \
+	fi
+	touch $@
 
 FEX_UNIXLIB_CMAKE_ARGS = $(FEX_COMMON_CMAKE_ARGS)
 
