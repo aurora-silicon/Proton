@@ -18,6 +18,37 @@ with a particular title.
 [changelog]: https://github.com/ValveSoftware/Proton/wiki/Changelog
 
 
+Aurora Silicon fork
+-------------------
+
+`aurora-silicon/Proton` tracks `ValveSoftware/Proton` `experimental_11.0` via
+one-way downstream sync into `main`. Upstream updates are merged downstream;
+Aurora changes live on `main` and in Aurora's four forked submodules.
+
+Four submodules resolve within the `aurora-silicon` organization via relative
+URLs in `.gitmodules`:
+
+- `wine` (`../wine` -> `aurora-silicon/wine`)
+- `FEX` (`../fex` -> `aurora-silicon/fex`)
+- `vkd3d-proton` (`../vkd3d-proton` -> `aurora-silicon/vkd3d-proton`)
+- `dxvk` (`../dxvk` -> `aurora-silicon/dxvk`)
+
+All other submodules (`gstreamer`, `ffmpeg`, `openvr`, `OpenXR-SDK`,
+`dxvk-nvapi`, `Vulkan-Headers`, etc.) remain pinned to their upstream URLs.
+
+Clone with submodules initialized:
+
+```bash
+git clone --recurse-submodules https://github.com/aurora-silicon/Proton.git proton
+```
+
+After updating branches or `.gitmodules`, sync and update recursively:
+
+```bash
+git submodule sync --recursive
+git submodule update --init --recursive
+```
+
 Obtaining Proton sources
 ------------------------
 
