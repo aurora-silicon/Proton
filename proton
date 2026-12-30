@@ -47,6 +47,47 @@ CURRENT_PREFIX_VERSION="11.0-100"
 PFX="Proton: "
 ld_path_var = "LD_LIBRARY_PATH"
 
+IMAGE_FILE_MACHINE_I386 = 0x014c
+
+def pe_machine(path):
+    try:
+        with open(path, "rb") as f:
+            dos = f.read(64)
+            if len(dos) < 64 or dos[:2] != b"MZ":
+                return None
+            pe_off = int.from_bytes(dos[60:64], "little")
+            f.seek(pe_off)
+            hdr = f.read(6)
+            if len(hdr) < 6 or hdr[:4] != b"PE\0\0":
+                return None
+            return int.from_bytes(hdr[4:6], "little")
+    except OSError:
+        return None
+
+def resolve_pe_target(args, prefix_dir=None):
+    for arg in args:
+        if not arg or arg == "--" or arg.startswith("-"):
+            continue
+        if os.path.isfile(arg):
+            return arg
+        if len(arg) >= 3 and arg[1] == ":" and arg[2] in ("\\", "/") and arg[0].isalpha():
+            drive = arg[0].lower()
+            rest = arg[3:].replace("\\", "/")
+            if prefix_dir:
+                candidate = os.path.join(prefix_dir, "dosdevices", drive + ":", rest)
+                if os.path.isfile(candidate):
+                    return candidate
+            if drive == "z":
+                candidate = "/" + rest.lstrip("/")
+                if os.path.isfile(candidate):
+                    return candidate
+        break
+    return None
+
+def target_is_i386_pe(args, prefix_dir=None):
+    target = resolve_pe_target(args, prefix_dir)
+    return target is not None and pe_machine(target) == IMAGE_FILE_MACHINE_I386
+
 def file_exists(s, *, follow_symlinks):
     if follow_symlinks:
         #'exists' returns False on broken symlinks
@@ -2135,6 +2176,13 @@ class Session:
 
         if platform.machine() == 'aarch64':
             self.env.setdefault("FEX_DISKCACHE", "1")
+            if (len(sys.argv) >= 3 and sys.argv[1] in ("run", "waitforexitandrun", "runinprefix") and
+                    target_is_i386_pe(sys.argv[2:], g_compatdata.prefix_dir)):
+                # 32-bit .NET CoreCLR dual-maps JIT/stub code across RX and RW views;
+                # libwow64fex mtrack watches only the executable view, hanging on startup
+                # (aurora-steam-native#110). Default off for 32-bit PEs until FEX handles
+                # aliased writable views; callers override via DOTNET_EnableWriteXorExecute.
+                self.env.setdefault("DOTNET_EnableWriteXorExecute", "0")
             if os.environ.get("SteamGameId", 0) == "1167630": # Teardown
                 # https://github.com/microsoft/mimalloc/issues/958
                 self.env["MIMALLOC_DISABLE_REDIRECT"] = "1"
