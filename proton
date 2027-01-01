@@ -1517,6 +1517,96 @@ def get_current_cpu_affinity():
         return f"{len(affinity)}:{topo_str}"
     except: return ""
 
+def has_system_battery(root):
+    for supply in (root / "class/power_supply").glob("*"):
+        try:
+            if (supply / "type").read_text().strip() != "Battery":
+                continue
+            try:
+                if (supply / "scope").read_text().strip() == "Device":
+                    continue
+            except FileNotFoundError:
+                # Scope is optional. Recheck type in case a peripheral vanished.
+                if (supply / "type").read_text().strip() != "Battery":
+                    continue
+            return True
+        except OSError:
+            continue
+    return False
+
+def local_cpu_topology(sysfs="/sys"):
+    """Choose two local performance clusters on heterogeneous ARM64 systems."""
+    from pathlib import Path
+
+    root = Path(sysfs)
+    try:
+        count = os.cpu_count()
+        if not count or count > 64 or os.sched_getaffinity(0) != set(range(count)):
+            return ""
+
+        # A single Linux CPU package can span multiple SoCs. Resolve the
+        # performance domains instead of inferring locality from CPU indices.
+        domains = {}
+        tree = root / "firmware/devicetree/base"
+        for path in tree.glob("soc*/performance-controller@*/phandle"):
+            if path.parent.parent.name.split("@", 1)[0] != "soc":
+                continue
+            handle = path.read_bytes()
+            if len(handle) != 4 or int.from_bytes(handle, "big") in (0, 0xffffffff) or handle in domains:
+                return ""
+            domains[handle] = path.parent.parent
+
+        clusters = {}
+        cpus = root / "devices/system/cpu"
+        if (cpus / "online").read_text() != (cpus / "present").read_text():
+            return ""
+        for cpu in range(count):
+            node = cpus / f"cpu{cpu}"
+            domain = (node / "of_node/performance-domains").read_bytes()
+            if domain not in domains:
+                return ""
+            capacity = int((node / "cpu_capacity").read_text())
+            clock = int((node / "cpufreq/cpuinfo_max_freq").read_text())
+            if not 0 < capacity <= 1024 or clock <= 0:
+                return ""
+            members = tuple(sorted(map(int, (node / "cpufreq/affected_cpus").read_text().split())))
+            if cpu not in members or len(set(members)) != len(members):
+                return ""
+            clusters.setdefault(domain, []).append((cpu, capacity, clock, members))
+
+        # Only use complete clusters with consistent capacity and frequency.
+        groups = {}
+        for domain, rows in clusters.items():
+            _, capacity, clock, members = rows[0]
+            if rows != [(cpu, capacity, clock, members) for cpu in members]:
+                return ""
+            groups.setdefault(domains[domain], []).append((capacity, clock, members))
+
+        laptop = has_system_battery(root)
+
+        # Use the same performance thresholds as aurora-cpu-topology.
+        top = max(c for group in groups.values() for c, _, _ in group)
+        peak = max(f for group in groups.values() for _, f, _ in group)
+        for group in groups.values():
+            eligible = [(c, f, ids) for c, f, ids in group if c * 100 >= top * 65 and f * 100 >= peak * 80]
+            if len({c for c, _, _ in eligible}) != 2:
+                continue
+            eligible.sort(key=lambda item: (item[0] if laptop else -item[0], -item[1], item[2]))
+            first, second = eligible[:2]
+            if laptop:
+                # Keep the fastest CPUs free and leave two siblings in the
+                # second cluster for Wine's graphics queue workers.
+                if first[:2] != second[:2] or len(second[2]) <= 2:
+                    continue
+                selected = sorted(first[2] + second[2][:-2])
+            else:
+                selected = sorted(first[2] + second[2])
+            if 6 <= len(selected) < count and os.sched_getaffinity(0) == set(range(count)):
+                return f"{len(selected)}:" + ",".join(map(str, selected))
+    except (OSError, ValueError):
+        pass
+    return ""
+
 class Session:
     def __init__(self):
         self.log_file = None
@@ -2147,6 +2237,14 @@ class Session:
                 self.env['FEX_APP_CONFIG'] = g_compatdata.fex_config_file
 
             self.env["FEX_APP_CONFIG_LOCATION"] = os.path.join(g_proton.dist_dir, "share/fex-emu/")
+
+            # Honour settings loaded above and leave prefix maintenance alone.
+            if (self.env.get("PROTON_LOCAL_CPUS") == "1"
+                    and sys.argv[1] in ("run", "waitforexitandrun", "runinprefix")
+                    and "WINE_CPU_TOPOLOGY" not in self.env and "PROTON_CPU_TOPOLOGY" not in self.env):
+                topology = local_cpu_topology()
+                if topology:
+                    self.env["WINE_CPU_TOPOLOGY"] = topology
 
     def run_proc(self, args, local_env=None):
         if local_env is None:
