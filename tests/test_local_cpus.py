@@ -72,6 +72,19 @@ class LocalCPUs(unittest.TestCase):
             self.cluster(1, range(start, start + 6), tier)
         self.assertEqual(self.select(36), "12:0,1,2,3,4,5,12,13,14,15,16,17")
 
+    def test_cpufreq_controllers(self):
+        self.layout()
+        bus = self.tree / "soc@0"
+        for ctrl in list(bus.glob("performance-controller@*")):
+            ctrl.rename(bus / ctrl.name.replace("performance-controller@", "cpufreq@"))
+        self.assertEqual(self.select(), "12:0,1,2,3,4,5,12,13,14,15,16,17")
+
+        # A handle must identify a single controller across both naming schemes.
+        other = bus / "performance-controller@42"
+        other.mkdir()
+        (other / "phandle").write_bytes((bus / "cpufreq@0/phandle").read_bytes())
+        self.assertEqual(self.select(), "")
+
     def test_transient_supply(self):
         self.layout()
         (self.supplies / "usb/type").mkdir(parents=True)  # unreadable

@@ -1548,13 +1548,15 @@ def local_cpu_topology(sysfs="/sys"):
         # performance domains instead of inferring locality from CPU indices.
         domains = {}
         tree = root / "firmware/devicetree/base"
-        for path in tree.glob("soc*/performance-controller@*/phandle"):
-            if path.parent.parent.name.split("@", 1)[0] != "soc":
-                continue
-            handle = path.read_bytes()
-            if len(handle) != 4 or int.from_bytes(handle, "big") in (0, 0xffffffff) or handle in domains:
-                return ""
-            domains[handle] = path.parent.parent
+        for name in ("cpufreq", "performance-controller"):
+            for path in tree.glob(f"soc*/{name}@*/phandle"):
+                bus = path.parent.parent
+                if bus.name.split("@", 1)[0] != "soc":
+                    continue
+                handle = path.read_bytes()
+                if len(handle) != 4 or int.from_bytes(handle, "big") in (0, 0xffffffff) or handle in domains:
+                    return ""
+                domains[handle] = bus
 
         clusters = {}
         cpus = root / "devices/system/cpu"
