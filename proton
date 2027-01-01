@@ -2239,7 +2239,7 @@ class Session:
             self.env["FEX_APP_CONFIG_LOCATION"] = os.path.join(g_proton.dist_dir, "share/fex-emu/")
 
             # Honour settings loaded above and leave prefix maintenance alone.
-            if (self.env.get("PROTON_LOCAL_CPUS") == "1"
+            if (self.env.get("PROTON_LOCAL_CPUS", "1") == "1"
                     and sys.argv[1] in ("run", "waitforexitandrun", "runinprefix")
                     and "WINE_CPU_TOPOLOGY" not in self.env and "PROTON_CPU_TOPOLOGY" not in self.env):
                 topology = local_cpu_topology()

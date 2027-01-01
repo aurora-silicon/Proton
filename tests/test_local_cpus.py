@@ -161,22 +161,30 @@ class LocalCPUs(unittest.TestCase):
             self.assertEqual(call.call_args.kwargs["env"].get("WINE_CPU_TOPOLOGY"), expected)
             self.assertEqual(namespace["local_cpu_topology"].call_count, int(expected == selection))
 
-    def test_launch(self):
-        enable = {"PROTON_LOCAL_CPUS": "1"}
-        self.launch({}, None)
-        self.launch(enable, None, machine="x86_64")
-        self.launch(enable, "1:1", affinity={1})
-        self.launch(dict(enable, SteamGameId="15620"), "8")
-        for key in ("PROTON_CPU_TOPOLOGY", "WINE_CPU_TOPOLOGY"):
-            self.launch(dict(enable, **{key: "4"}), "4")
+    def test_default_launch(self):
+        selection = "8:0,1,2,3,4,5,6,7"
+        for verb in ("run", "runinprefix", "waitforexitandrun"):
+            self.launch({}, selection, verb=verb)
+        self.launch({"PROTON_LOCAL_CPUS": "1"}, selection)
+        self.launch({}, None, verb="getcompatpath")
+        self.launch({}, None, machine="x86_64")
+
+    def test_opt_out(self):
+        for value in ("0", "", "invalid"):
+            self.launch({"PROTON_LOCAL_CPUS": value}, None)
+        self.launch({}, None, settings={"PROTON_LOCAL_CPUS": "0"})
+        self.launch({"PROTON_LOCAL_CPUS": "0"}, None, settings={"PROTON_LOCAL_CPUS": "1"})
+        self.launch({"PROTON_LOCAL_CPUS": "1"}, "8:0,1,2,3,4,5,6,7", settings={"PROTON_LOCAL_CPUS": "0"})
+
+    def test_existing_topology(self):
+        for env in ({}, {"PROTON_LOCAL_CPUS": "0"}, {"PROTON_LOCAL_CPUS": "1"}):
+            self.launch(env, "1:1", affinity={1})
+            self.launch(dict(env, SteamGameId="15620"), "8")
+            for key in ("PROTON_CPU_TOPOLOGY", "WINE_CPU_TOPOLOGY"):
+                self.launch(dict(env, **{key: "4"}), "4")
 
     def test_settings(self):
-        enable = {"PROTON_LOCAL_CPUS": "1"}
-        self.launch({"PROTON_LOCAL_CPUS": "0"}, None, settings=enable)
-        self.launch(enable, "6", settings={"WINE_CPU_TOPOLOGY": "6"})
+        self.launch({}, "6", settings={"WINE_CPU_TOPOLOGY": "6"})
         # A late Proton override blocks automatic selection without changing
         # Proton's existing translation of launch-time overrides.
-        self.launch(enable, None, settings={"PROTON_CPU_TOPOLOGY": "4"})
-        for verb in ("run", "runinprefix", "waitforexitandrun"):
-            self.launch({}, "8:0,1,2,3,4,5,6,7", settings=enable, verb=verb)
-        self.launch(enable, None, verb="getcompatpath")
+        self.launch({}, None, settings={"PROTON_CPU_TOPOLOGY": "4"})
